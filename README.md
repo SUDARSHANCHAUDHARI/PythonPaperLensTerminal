@@ -1,6 +1,6 @@
 # PythonPaperLensTerminal
 
-**Web version:** https://paperlens.three.sudarshantechlabs.com
+**Web version:** https://paperlens-three.sudarshantechlabs.com
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Python 3](https://img.shields.io/badge/python-3-blue) ![Terminal](https://img.shields.io/badge/platform-terminal-lightgrey)
 
@@ -10,7 +10,7 @@ PythonPaperLensTerminal is the terminal version of the ThreeJS PaperLens. "The D
 
 ## Overview
 
-`paperlens.py` runs the same scene logic as the three.js page, ported line for line from its twin, [ThreeJSPaperLens](https://paperlens.three.sudarshantechlabs.com). The light set-up: `ENV_ROT`, `envLookup`, `lampInWorld`, `focusOffset` and `LAMP` (lines 104-120). The newspaper: `wrapLines`, `setColumn` and `paintPaper` (lines 171-321), with every `Math.random` call in the page's order. The window handler `resize` (lines 504-540). The controls `aimAt` and `setZoom` and the zoom buttons and wheel (lines 559-577). The HDR loader's callback (lines 482-492). `toScreen` and the whole animation-loop body (lines 581-618): the frame step, the room's crossfade, the idle drift, the glass's easing, and the screen positions the lens shader reads. The three.js r170 methods they call are ported with the same operation order: `Matrix4.makeRotationFromEuler`, `transpose`, `compose`, `invert`, `makePerspective`, `PerspectiveCamera.updateProjectionMatrix`, `Vector3.applyMatrix4`, `normalize`, `project`, `Vector2.lerp` and `MathUtils.clamp`.
+`paperlens.py` runs the same scene logic as the three.js page, ported line for line from its twin, [ThreeJSPaperLens](https://paperlens-three.sudarshantechlabs.com). The light set-up: `ENV_ROT`, `envLookup`, `lampInWorld`, `focusOffset` and `LAMP` (lines 104-120). The newspaper: `wrapLines`, `setColumn` and `paintPaper` (lines 171-321), with every `Math.random` call in the page's order. The window handler `resize` (lines 504-540). The controls `aimAt` and `setZoom` and the zoom buttons and wheel (lines 559-577). The HDR loader's callback (lines 482-492). `toScreen` and the whole animation-loop body (lines 581-618): the frame step, the room's crossfade, the idle drift, the glass's easing, and the screen positions the lens shader reads. The three.js r170 methods they call are ported with the same operation order: `Matrix4.makeRotationFromEuler`, `transpose`, `compose`, `invert`, `makePerspective`, `PerspectiveCamera.updateProjectionMatrix`, `Vector3.applyMatrix4`, `normalize`, `project`, `Vector2.lerp` and `MathUtils.clamp`.
 
 `paintPaper` draws into a recording canvas. The same list of calls the page makes on its 2D canvas is then played back into a raster in Python: fills, the centre fold's gradient, the rules, the halftone dots, and the text in a 5 x 8 bitmap font. Python has no web fonts, so text is measured with an advance-width table in the file, and `checks/js-twin.mjs` gives the page's own `paintPaper` a canvas that measures with the same table.
 
