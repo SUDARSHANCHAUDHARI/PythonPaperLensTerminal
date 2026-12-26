@@ -2,13 +2,14 @@
 // Twin check: runs the three.js page's own code (cut out of ThreeJSPaperLens/index.html by its section markers, the
 // way that repo's checks/lens-check.mjs cuts it) and paperlens.py side by side, and compares them number by number.
 //   1. The light set-up: envLookup, LAMP (lampInWorld), FOCUS (focusOffset), LENS_VIEW, ENV_FILL.
-//   2. resize() and paintPaper() at four window sizes, each in its own page instance with a seeded Math.random:
+//   2. resize() and paintPaper() at five window sizes, each in its own page instance with a seeded Math.random:
 //      view, lens radius, the render-target and drawing-buffer sizes, the camera's projection and view matrices,
 //      and every call paintPaper makes on its canvas (speckles, fold, masthead, headline, halftone dots, columns,
 //      In Brief) -- before and after the fonts are ready. The canvas measures text with paperlens.py's width table.
 //   3. The animation loop: the page's own loop body, run for 900 frames with jittered frame times, 0.2 s stalls,
 //      the HDR landing, pointer moves, zoom clicks and wheel turns, reduced motion and a resize. Every frame:
-//      t, the HDR crossfade, target, pos, the glass and caustic positions, uLens, uBelow, uRad, uZoom and the chip.
+//      t, the HDR crossfade, target, pos, the glass and caustic positions, uLens, uBelow, uSpan, uRad, uZoom, the chip
+//      and the projection the camera has while it draws the page under the lens.
 // Usage: node checks/js-twin.mjs [--control]
 // Exit 0 match, 1 differ, 2 setup error. --control makes the page's first frame 1e-6 s longer, so it must exit 1.
 import { existsSync, readFileSync } from 'node:fs';
@@ -111,15 +112,15 @@ function makePage({ w, h, dpr, seed, metric, deltas }) {
     getElementById: (id) => elements[id],
     fonts: { load: () => new Promise(() => {}) },   // never: the FONT_WAIT timeout below is what makes the fonts ready
   };
-  let loopFn = null, rw = 0, rh = 0, pr = 1;
+  let loopFn = null, rw = 0, rh = 0, pr = 1, target = null, lensProj = null;
   const renderer = {
     setPixelRatio: (r) => { pr = r; },
     setSize: (a, b) => { rw = a; rh = b; },
     getDrawingBufferSize: (t) => t.set(rw * pr, rh * pr).floor(),   // three.js r170 WebGLRenderer
-    capabilities: { getMaxAnisotropy: () => 16 },
+    capabilities: { getMaxAnisotropy: () => 16, maxTextureSize: metric.maxTexture },
     shadowMap: {},
-    setRenderTarget() {},
-    render() {},
+    setRenderTarget: (t) => { target = t; },
+    render: (scene, cam) => { if (target) lensProj = cam.projectionMatrix.toArray(); },   // the page alone, into rtPage
     setAnimationLoop: (fn) => { loopFn = fn; },
   };
   let di = 0;
@@ -145,7 +146,7 @@ return {
   state: () => ({ t, envFade, envFading, envIntensity: scene.environmentIntensity, fill: fill.intensity,
     uEnvOn: lensUniforms.uEnvOn.value, target: target.toArray(), pos: pos.toArray(), glass: glass.position.toArray(),
     caustic: caustic.position.toArray(), uLens: lensUniforms.uLens.value.toArray(),
-    uBelow: lensUniforms.uBelow.value.toArray(), uRad: lensUniforms.uRad.value, uZoom: lensUniforms.uZoom.value,
+    uBelow: lensUniforms.uBelow.value.toArray(), uSpan: lensUniforms.uSpan.value.toArray(), uRad: lensUniforms.uRad.value, uZoom: lensUniforms.uZoom.value,
     zoomText: zoomV.textContent }),
   resize: (a, b) => { window.innerWidth = a; window.innerHeight = b; resize(); },
 };`)(...Object.values(env));
@@ -156,7 +157,7 @@ return {
     t[0]();
     for (let k = 0; k < 5; k++) await new Promise((r) => setImmediate(r));
   };
-  return { ...api, loop: () => loopFn, ops, handlers, perf, reduceMotion, fontsReady };
+  return { ...api, lensProj: () => lensProj, loop: () => loopFn, ops, handlers, perf, reduceMotion, fontsReady };
 }
 
 function python(args) {
@@ -172,13 +173,13 @@ function python(args) {
 const py = python(['--dump-twin']);
 const setup = py[0];
 if (!setup || setup.kind !== 'setup' || !Array.isArray(setup.frames)) fail('paperlens.py --dump-twin printed no setup line');
-const metric = { charEm: setup.charEm, charEmDefault: setup.charEmDefault, boldWidth: setup.boldWidth };
+const metric = { charEm: setup.charEm, charEmDefault: setup.charEmDefault, boldWidth: setup.boldWidth, maxTexture: setup.maxTexture };
 
 async function runPage() {
   const out = [];
   const first = makePage({ w: 1, h: 1, dpr: 1, seed: 1, metric, deltas: [] });
   out.push({ kind: 'setup', ...first.setup(), charEm: setup.charEm, charEmDefault: setup.charEmDefault,
-    boldWidth: setup.boldWidth, seed: setup.seed, sizes: setup.sizes, runSize: setup.runSize, frames: setup.frames });
+    boldWidth: setup.boldWidth, seed: setup.seed, maxTexture: setup.maxTexture, sizes: setup.sizes, runSize: setup.runSize, frames: setup.frames });
   for (const [k, [w, h, dpr]] of setup.sizes.entries()) {
     const pg = makePage({ w, h, dpr, seed: setup.seed + k, metric, deltas: [] });
     const rec = { kind: 'resize', size: [w, h, dpr], fonts: false, ...pg.geometry() };
@@ -208,7 +209,7 @@ async function runPage() {
       else fail(`unknown scenario event ${JSON.stringify(ev)}`);
     }
     loop();
-    const rec = { kind: 'frame', i, ...pg.state() };
+    const rec = { kind: 'frame', i, ...pg.state(), lensProj: pg.lensProj() };
     if (resized) Object.assign(rec, pg.geometry());
     out.push(rec);
   });

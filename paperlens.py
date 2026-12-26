@@ -198,10 +198,11 @@ def v3_normalize(v):
 
 
 class PerspectiveCamera:
-    """The few parts of THREE.PerspectiveCamera the page's maths reads: aspect, the projection, the view matrix."""
+    """The few parts of THREE.PerspectiveCamera the page's maths reads: aspect, the projection, the view matrix, the view offset."""
 
     def __init__(self, fov, aspect, near, far):
         self.fov, self.aspect, self.near, self.far, self.zoom = fov, aspect, near, far, 1
+        self.view = None             # (full_width, full_height, x, y, width, height) while a view offset is set
         self.position = (0.0, 0.0, 0.0)
         self.projection_matrix = [0.0] * 16
         self.matrix_world_inverse = [0.0] * 16
@@ -213,7 +214,22 @@ class PerspectiveCamera:
         height = 2 * top
         width = self.aspect * height
         left = - 0.5 * width
+        if self.view is not None:
+            full_width, full_height, x, y, view_width, view_height = self.view
+            left += x * width / full_width
+            top -= y * height / full_height
+            width *= view_width / full_width
+            height *= view_height / full_height
         self.projection_matrix = mat4_perspective(left, left + width, top, top - height, near, self.far)
+
+    def set_view_offset(self, full_width, full_height, x, y, width, height):
+        self.aspect = full_width / full_height
+        self.view = (full_width, full_height, x, y, width, height)
+        self.update_projection_matrix()
+
+    def clear_view_offset(self):
+        self.view = None
+        self.update_projection_matrix()
 
     def update_matrix_world(self):
         self.matrix_world_inverse = mat4_invert(mat4_compose(*self.position))
@@ -229,12 +245,12 @@ def clamp(value, lo, hi):
     return max(lo, min(hi, value))
 
 
-# ---------- light: the photographed room (index.html lines 98-149) ----------
-ENV_ROT = (math.pi / 2, 0.0, -math.pi / 2)         # line 104, Euler XYZ
+# ---------- light: the photographed room (index.html lines 106-157) ----------
+ENV_ROT = (math.pi / 2, 0.0, -math.pi / 2)         # line 112, Euler XYZ
 
 
 def env_lookup_matrix(env_rot):
-    """Line 107: the matrix three.js applies to a world direction before it looks the photo up."""
+    """Line 115: the matrix three.js applies to a world direction before it looks the photo up."""
     return mat4_rotation_from_euler(-env_rot[0], -env_rot[1], -env_rot[2])
 
 
@@ -242,26 +258,26 @@ ENV_LOOKUP = env_lookup_matrix(ENV_ROT)
 
 
 def lamp_in_world(photo_dir, lookup):
-    """Line 110: photo direction (y up) of a light in the HDR -> the same direction in this scene."""
+    """Line 118: photo direction (y up) of a light in the HDR -> the same direction in this scene."""
     return v3_normalize(v3_apply_matrix4(photo_dir, mat4_transpose(lookup)))
 
 
 def focus_offset(lamp, height):
-    """Line 114: where light from direction `lamp` through a point `height` above the paper lands, relative to it."""
+    """Line 122: where light from direction `lamp` through a point `height` above the paper lands, relative to it."""
     return (-lamp[0] / lamp[2] * height, -lamp[1] / lamp[2] * height)
 
 
-LAMP_PHOTO = (-0.5093, 0.7376, 0.4433)              # line 119: the brightest ceiling lamp in the photo
-LAMP = lamp_in_world(LAMP_PHOTO, ENV_LOOKUP)        # line 120
-ENV_FILL = 0.891 * math.pi                          # line 128: the stand-in ambient until the HDR lands
-ENV_FADE = 0.5                                      # line 129: seconds of crossfade once the HDR lands
-KEY_COLOR, KEY_INTENSITY = 0xfff4e8, 1.2            # line 134: DirectionalLight(0xfff4e8, 1.2)
-EXPOSURE = 0.85                                     # line 89: toneMappingExposure, NeutralToneMapping (line 87)
-PAPER_BG = 0xf3eee4                                 # line 96: scene.background
-CAM_Z = 10                                          # line 145
-FOV, NEAR, FAR = 30, 0.1, 50                        # line 146: PerspectiveCamera(30, 1, 0.1, 50)
+LAMP_PHOTO = (-0.5093, 0.7376, 0.4433)              # line 127: the brightest ceiling lamp in the photo
+LAMP = lamp_in_world(LAMP_PHOTO, ENV_LOOKUP)        # line 128
+ENV_FILL = 0.891 * math.pi                          # line 136: the stand-in ambient until the HDR lands
+ENV_FADE = 0.5                                      # line 137: seconds of crossfade once the HDR lands
+KEY_COLOR, KEY_INTENSITY = 0xfff4e8, 1.2            # line 142: DirectionalLight(0xfff4e8, 1.2)
+EXPOSURE = 0.85                                     # line 97: toneMappingExposure, NeutralToneMapping (line 95)
+PAPER_BG = 0xf3eee4                                 # line 104: scene.background
+CAM_Z = 10                                          # line 153
+FOV, NEAR, FAR = 30, 0.1, 50                        # line 154: PerspectiveCamera(30, 1, 0.1, 50)
 
-# ---------- the newspaper (lines 151-321) ----------
+# ---------- the newspaper (lines 159-330) ----------
 STORY = [
     'For as long as people have read small print, they have reached for a curve of glass. Long before spectacles, scribes in medieval Europe laid reading stones, polished domes of glass or rock crystal, straight onto the page and watched the letters swell beneath them.',
     'The idea is older than the tool. Around the year 1015, Ibn al-Haytham finished his Book of Optics in Cairo, describing how light travels in straight lines and bends as it passes from one material into another. Two and a half centuries later, Roger Bacon wrote in his Opus Majus that a segment of a glass sphere, laid on letters, makes them appear larger.',
@@ -380,7 +396,7 @@ class Gradient:
 
 
 def wrap_lines(g, text, width):
-    """Line 171."""
+    """Line 179."""
     words = text.split(' ')
     lines = []
     line = ''
@@ -397,7 +413,7 @@ def wrap_lines(g, text, width):
 
 
 def set_column(g, paragraphs, x, y, width, bottom, size, lead):
-    """Line 183: lay text into a column, top to bottom; returns the y where it stopped."""
+    """Line 191: lay text into a column, top to bottom; returns the y where it stopped."""
     g.font = '400 %spx %s' % (js_num(size), SERIF)
     i = 0
     while y < bottom:
@@ -425,19 +441,20 @@ def set_column(g, paragraphs, x, y, width, bottom, size, lead):
 
 
 class PaperState:
-    fonts_ready = False      # line 207: set once the newspaper faces have loaded, or FONT_WAIT has passed
+    fonts_ready = False      # line 215: set once the newspaper faces have loaded, or FONT_WAIT has passed
     random = random.random   # the page's Math.random; the twin check and --seed put a seeded one here
 
 
 def paint_paper(g, W, H):
-    """Line 208: newsprint, then (once the fonts are ready) the masthead, the lead story, the photo and In Brief."""
+    """Line 216: newsprint, then (once the fonts are ready) the masthead, the lead story, the photo and In Brief."""
     # Newsprint: warm off-white, faint fibre speckle, a soft centre fold.
     g.fill_style = '#f3eee4'
     g.fill_rect(0, 0, W, H)
+    grain = max(1, W / 4096)             # an 8192 canvas keeps the speckle the size it is at 4096
     i = 0
-    while i < W * H / 900:
+    while i < W * H / (900 * grain * grain):
         g.fill_style = 'rgba(120, 100, 70, %s)' % js_num(PaperState.random() * 0.06)
-        g.fill_rect(PaperState.random() * W, PaperState.random() * H, 1 + PaperState.random() * 2, 1)
+        g.fill_rect(PaperState.random() * W, PaperState.random() * H, (1 + PaperState.random() * 2) * grain, grain)
         i += 1
     fold = g.create_linear_gradient(0, H * 0.48, 0, H * 0.52)
     fold.add_color_stop(0, 'rgba(90, 70, 40, 0)')
@@ -577,78 +594,95 @@ def paint_paper(g, W, H):
             by += lead
 
 
-# ---------- the desk, the caustic and the glass (lines 332-475) ----------
-PAGE_FILL = 0.92                                    # line 332: the page covers 92% of the view
-DESK_W, DESK_H, TILE = 40, 30, 9.2                  # line 337: desk size and one 55 cm wood tile
-DESK_Z = -0.02                                      # line 352
-CAUSTIC_Z = 0.02                                    # line 374
-CAUSTIC_STOPS = ((0, (255, 240, 200, 0.85)), (0.35, (255, 230, 180, 0.35)), (1, (255, 230, 180, 0)))   # line 371
-ZOOM_DEFAULT = 2.4                                  # line 386: uZoom
-ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, WHEEL_STEP = 1.4, 4.5, 0.3, 0.2   # lines 572-577
-RIM_TUBE = 0.07                                     # line 438: TorusGeometry(1.0, 0.07, ...)
-BRASS_COLOR, BRASS_ROUGH, BRASS_CC, BRASS_CC_ROUGH = 0xb48a4a, 0.28, 0.4, 0.2     # line 437
-FERRULE_R, FERRULE_LEN, FERRULE_Y = 0.1, 0.35, -1.22                             # lines 441-442
-GRIP_R, GRIP_LEN, GRIP_Y = 0.13, 1.5, -2.2                                       # lines 443-444
-GRIP_COLOR, GRIP_ROUGH, GRIP_CC, GRIP_CC_ROUGH = 0x3a2214, 0.42, 0.6, 0.25       # line 443
-CAP_R, CAP_Y = 0.11, -3.05                                                       # lines 445-446
-HANDLE_ROT = math.pi / 5                            # line 448: handle out to the lower right
-LENS_Z = 1.1                                        # line 469
-LENS_VIEW = (CAM_Z - LENS_Z) / CAM_Z                # line 475
-MAX_RT = 4096                                       # line 523
-FONT_WAIT = 3000                                    # line 547
-IDLE_MS = 4000                                      # line 602: idle for 4 s, then the glass drifts
-DT_CAP = 0.05                                       # line 589
+# ---------- the desk, the caustic and the glass (lines 341-495) ----------
+PAGE_FILL = 0.92                                    # line 341: the page covers 92% of the view
+DESK_W, DESK_H, TILE = 40, 30, 9.2                  # line 346: desk size and one 55 cm wood tile
+DESK_Z = -0.02                                      # line 361
+CAUSTIC_Z = 0.02                                    # line 383
+CAUSTIC_STOPS = ((0, (255, 240, 200, 0.85)), (0.35, (255, 230, 180, 0.35)), (1, (255, 230, 180, 0)))   # line 380
+ZOOM_DEFAULT = 2.4                                  # line 405: uZoom
+ZOOM_MIN, ZOOM_MAX, ZOOM_STEP, WHEEL_STEP = 1.4, 4.5, 0.3, 0.2   # lines 599-604
+RIM_TUBE = 0.07                                     # line 458: TorusGeometry(1.0, 0.07, ...)
+BRASS_COLOR, BRASS_ROUGH, BRASS_CC, BRASS_CC_ROUGH = 0xb48a4a, 0.28, 0.4, 0.2     # line 457
+FERRULE_R, FERRULE_LEN, FERRULE_Y = 0.1, 0.35, -1.22                             # lines 461-462
+GRIP_R, GRIP_LEN, GRIP_Y = 0.13, 1.5, -2.2                                       # lines 463-464
+GRIP_COLOR, GRIP_ROUGH, GRIP_CC, GRIP_CC_ROUGH = 0x3a2214, 0.42, 0.6, 0.25       # line 463
+CAP_R, CAP_Y = 0.11, -3.05                                                       # lines 465-466
+HANDLE_ROT = math.pi / 5                            # line 468: handle out to the lower right
+LENS_REACH = 1.5                                    # line 397: half the lens target's side, in lens radii / zoom
+LENS_Z = 1.1                                        # line 489
+LENS_VIEW = (CAM_Z - LENS_Z) / CAM_Z                # line 495
+MAX_TEXTURE = 16384                                 # renderer.capabilities.maxTextureSize on a desktop GPU
+FONT_WAIT = 3000                                    # line 574
+IDLE_MS = 4000                                      # line 629: idle for 4 s, then the glass drifts
+DT_CAP = 0.05                                       # line 616
+
+
+def frame_lens_target(cam, below, rad, zoom):
+    """Line 500: point the camera at the square rtPage holds, centred on the page point under the lens. Returns uSpan,
+    the part of the screen that square covers. Undo with cam.clear_view_offset()."""
+    half = LENS_REACH * rad / zoom       # half the side, in units of screen height
+    cam.set_view_offset(cam.aspect, 1, below[0] * cam.aspect - half, 1 - below[1] - half, 2 * half, 2 * half)
+    return (2 * half / cam.aspect, 2 * half)
+
+
+def canvas_width(w, h, dpr, max_texture):
+    """Line 509: about twice the screen, up to 4096, or 8192 on a landscape screen already wider than 4096 pixels."""
+    cap = 8192 if w > h and w * dpr > 4096 and max_texture >= 8192 else 4096
+    return min(cap, js_round(w * dpr * 2))
 
 
 class Page:
     """The page's module state: the camera, the sizes resize() sets, the lens uniforms and the loop's variables."""
 
     def __init__(self, device_pixel_ratio=1):
-        self.DPR = min(device_pixel_ratio or 1, 2)            # line 85
-        self.cam = PerspectiveCamera(FOV, 1, NEAR, FAR)        # line 146
-        self.cam.position = (0, 0, CAM_Z)                      # line 147
-        self.env_fade = 0                                      # line 132
-        self.env_fading = False                                # line 133
+        self.DPR = min(device_pixel_ratio or 1, 2)            # line 93
+        self.cam = PerspectiveCamera(FOV, 1, NEAR, FAR)        # line 154
+        self.cam.position = (0, 0, CAM_Z)                      # line 155
+        self.env_fade = 0                                      # line 140
+        self.env_fading = False                                # line 141
         self.environment = False                               # scene.environment: null until the HDR lands
         self.environment_intensity = 1                         # scene.environmentIntensity (three.js default 1)
-        self.fill_intensity = ENV_FILL                         # line 130: the AmbientLight
+        self.fill_intensity = ENV_FILL                         # line 138: the AmbientLight
         self.renderer_size = (0, 0)
-        self.rt_size = (1, 1)                                  # line 379
-        self.u_res = (1, 1)                                    # lines 380-389: the lens uniforms
+        self.rt_size = (1, 1)                                  # line 388
+        self.u_res = (1, 1)                                    # lines 398-408: the lens uniforms
+        self.u_span = (1, 1)                                   # the part of the screen rtPage holds
+        self.lens_projection = None                            # the camera's projection while rtPage is drawn
         self.u_lens = (0.5, 0.5)
         self.u_below = (0.5, 0.5)
         self.u_rad = 0.2
         self.u_zoom = ZOOM_DEFAULT
         self.u_env_on = 0
-        self.zoom_text = '2.4×'                                # line 61: the zoom chip
-        self.view = {'w': 1, 'h': 1}                           # line 502
-        self.lens_r = 1                                        # line 503
+        self.zoom_text = '2.4×'                                # line 69: the zoom chip
+        self.view = {'w': 1, 'h': 1}                           # line 539
+        self.lens_r = 1                                        # line 540
         self.page_scale = (1, 1, 1)
         self.glass_scale = 1
         self.caustic_scale = 1
         self.canvas_size = (300, 150)
         self.paper_ops = []
         self.window = (1, 1)
-        self.target = (-0.12, 0.18)                            # line 559: in view fractions; starts over the headline
-        self.pos = (-0.12, 0.18)                               # line 560
-        self.last_pointer = -1e9                               # line 561
-        self.glass_position = (0, 0, LENS_Z)                   # line 470
-        self.caustic_position = (0, 0, CAUSTIC_Z)              # line 374
-        self.t = 0                                             # line 587
+        self.target = (-0.12, 0.18)                            # line 586: in view fractions; starts over the headline
+        self.pos = (-0.12, 0.18)                               # line 587
+        self.last_pointer = -1e9                               # line 588
+        self.glass_position = (0, 0, LENS_Z)                   # line 490
+        self.caustic_position = (0, 0, CAUSTIC_Z)              # line 383
+        self.t = 0                                             # line 614
 
 
-FOCUS = focus_offset(LAMP, LENS_Z)                  # line 585: the lamp's light through the lens centre lands here
+FOCUS = focus_offset(LAMP, LENS_Z)                  # line 612: the lamp's light through the lens centre lands here
 
 
 def hdr_landed(pg):
-    """The RGBELoader callback (lines 482-492): the room arrives, and the environment starts at nothing."""
+    """The RGBELoader callback (lines 519-529): the room arrives, and the environment starts at nothing."""
     pg.environment = True                  # scene.environment = hdr; lensUniforms.tEnv.value = hdr
     pg.environment_intensity = 0
     pg.env_fading = True
 
 
 def resize(pg, w, h, paint=True):
-    """Line 504: the window resize handler. `w`, `h` are window.innerWidth / innerHeight."""
+    """Line 541: the window resize handler. `w`, `h` are window.innerWidth / innerHeight."""
     pg.window = (w, h)
     pg.renderer_size = (w, h)                                  # renderer.setSize(w, h, false)
     cam = pg.cam
@@ -659,13 +693,15 @@ def resize(pg, w, h, paint=True):
     pg.view = {'w': vh * cam.aspect, 'h': vh}
     pg.page_scale = (pg.view['w'] * PAGE_FILL, pg.view['h'] * PAGE_FILL, 1)
     DPR = pg.DPR
-    page_ss = max(1, min(2, MAX_RT / max(w * DPR, h * DPR)))
-    pg.rt_size = (math.floor(w * DPR * page_ss), math.floor(h * DPR * page_ss))
     pg.u_res = (math.floor(w * DPR), math.floor(h * DPR))     # renderer.getDrawingBufferSize(...)
     pg.lens_r = min(pg.view['w'], pg.view['h']) * 0.16
     pg.glass_scale = pg.lens_r
     pg.caustic_scale = pg.lens_r * 0.5
-    tex_w = min(4096, js_round(w * DPR * 2))
+    # rtPage holds just the square under the glass: LENS_REACH lens diameters of screen pixels across.
+    lens_px = pg.lens_r / (pg.view['h'] * LENS_VIEW) * pg.u_res[1]   # lens radius on screen
+    side = math.ceil(2 * LENS_REACH * lens_px)
+    pg.rt_size = (side, side)
+    tex_w = canvas_width(w, h, DPR, MAX_TEXTURE)
     pg.canvas_size = (tex_w, js_round(tex_w * (h / w)))
     if paint:
         g = Canvas2D()
@@ -674,45 +710,45 @@ def resize(pg, w, h, paint=True):
 
 
 def fonts_loaded(pg, w, h, paint=True):
-    """Line 556: the fonts are ready (or FONT_WAIT passed): draw the type."""
+    """Line 583: the fonts are ready (or FONT_WAIT passed): draw the type."""
     PaperState.fonts_ready = True
     resize(pg, w, h, paint)
 
 
 def aim_at(pg, client_x, client_y, now):
-    """Line 562: pointermove / pointerdown."""
+    """Line 589: pointermove / pointerdown."""
     pg.target = (client_x / pg.window[0] - 0.5, 0.5 - client_y / pg.window[1])
     pg.last_pointer = now
 
 
 def set_zoom(pg, z):
-    """Line 571."""
+    """Line 598."""
     pg.u_zoom = clamp(js_round(z * 10) / 10, ZOOM_MIN, ZOOM_MAX)
     pg.zoom_text = '%.1f' % pg.u_zoom + '×'
 
 
 def zoom_out_click(pg):
-    set_zoom(pg, pg.u_zoom - ZOOM_STEP)                        # line 575
+    set_zoom(pg, pg.u_zoom - ZOOM_STEP)                        # line 602
 
 
 def zoom_in_click(pg):
-    set_zoom(pg, pg.u_zoom + ZOOM_STEP)                        # line 576
+    set_zoom(pg, pg.u_zoom + ZOOM_STEP)                        # line 603
 
 
 def wheel(pg, delta_y):
-    """Line 577 (the terminal ignores the wheel; the twin check runs this)."""
+    """Line 604 (the terminal ignores the wheel; the twin check runs this)."""
     sign = (delta_y > 0) - (delta_y < 0)                       # Math.sign
     set_zoom(pg, pg.u_zoom - sign * WHEEL_STEP)
 
 
 def to_screen(pg, x, y, z):
-    """Line 581."""
+    """Line 608."""
     v = project((x, y, z), pg.cam)
     return (v[0] * 0.5 + 0.5, v[1] * 0.5 + 0.5)
 
 
 def frame(pg, delta, now, still):
-    """The animation loop's body (lines 588-618). `delta` is clock.getDelta(), `now` performance.now()."""
+    """The animation loop's body (lines 615-645). `delta` is clock.getDelta(), `now` performance.now()."""
     dt = min(delta, DT_CAP)
     if not still:
         pg.t += dt
@@ -741,6 +777,11 @@ def frame(pg, delta, now, still):
     pg.u_below = to_screen(pg, x, y, 0)
     edge = to_screen(pg, x + pg.lens_r, y, LENS_Z)
     pg.u_rad = (edge[0] - pg.u_lens[0]) * pg.cam.aspect
+    # The page alone goes into rtPage through the camera aimed at the square under the glass.
+    pg.u_span = frame_lens_target(pg.cam, pg.u_below, pg.u_rad, pg.u_zoom)
+    pg.lens_projection = pg.cam.projection_matrix
+    pg.cam.clear_view_offset()
+
 # ============================================ END PAGE ============================================
 
 
@@ -756,8 +797,9 @@ def set_control():
 
 # ---------- twin check data ----------
 # Window sizes (CSS px and devicePixelRatio) the page is opened at: a laptop, a phone (DPR 3, capped at 2), a 720p
-# screen at DPR 1, and the virtual window a 120 x 40 terminal stands for (12 CSS px per terminal pixel, DPR 2).
-TWIN_SIZES = [(1440, 900, 2), (390, 844, 3), (1280, 720, 1), (1440, 912, 2)]
+# screen at DPR 1, the virtual window a 120 x 40 terminal stands for (12 CSS px per terminal pixel, DPR 2), and a 1440p
+# screen at DPR 2, wide enough for the 8192 canvas.
+TWIN_SIZES = [(1440, 900, 2), (390, 844, 3), (1280, 720, 1), (1440, 912, 2), (2560, 1440, 2)]
 TWIN_SEED = 7
 TWIN_RUN_SIZE = (1440, 900, 2)
 TWIN_FRAMES = 900
@@ -803,7 +845,7 @@ def loop_state(pg):
     return {"t": pg.t, "envFade": pg.env_fade, "envFading": pg.env_fading, "envIntensity": pg.environment_intensity,
             "fill": pg.fill_intensity, "uEnvOn": pg.u_env_on, "target": list(pg.target), "pos": list(pg.pos),
             "glass": list(pg.glass_position), "caustic": list(pg.caustic_position), "uLens": list(pg.u_lens),
-            "uBelow": list(pg.u_below), "uRad": pg.u_rad, "uZoom": pg.u_zoom, "zoomText": pg.zoom_text}
+            "uBelow": list(pg.u_below), "uSpan": list(pg.u_span), "lensProj": pg.lens_projection, "uRad": pg.u_rad, "uZoom": pg.u_zoom, "zoomText": pg.zoom_text}
 
 
 def apply_event(pg, ev, now):
@@ -823,11 +865,11 @@ def apply_event(pg, ev, now):
 
 
 def dump_twin():
-    """JSON lines for checks/js-twin.mjs: the page's light set-up, resize() and paintPaper() at four window sizes,
+    """JSON lines for checks/js-twin.mjs: the page's light set-up, resize() and paintPaper() at five window sizes,
     then TWIN_FRAMES frames of the animation loop with the scenario's input, every frame."""
     out = [{"kind": "setup", "envLookup": ENV_LOOKUP, "LAMP": list(LAMP), "FOCUS": list(FOCUS), "LENS_VIEW": LENS_VIEW,
             "ENV_FILL": ENV_FILL, "charEm": CHAR_EM, "charEmDefault": CHAR_EM_DEFAULT, "boldWidth": BOLD_WIDTH,
-            "seed": TWIN_SEED, "sizes": TWIN_SIZES, "runSize": TWIN_RUN_SIZE, "frames": twin_scenario()}]
+            "seed": TWIN_SEED, "maxTexture": MAX_TEXTURE, "sizes": TWIN_SIZES, "runSize": TWIN_RUN_SIZE, "frames": twin_scenario()}]
     for k, (w, h, dpr) in enumerate(TWIN_SIZES):
         pg = Page(dpr)
         PaperState.random, PaperState.fonts_ready = lehmer(TWIN_SEED + k), False
@@ -1043,7 +1085,7 @@ COS_H, SIN_H = math.cos(HANDLE_ROT), math.sin(HANDLE_ROT)
 
 
 def caustic_at(t):
-    """The radial gradient of radialTex() (line 358) at t = distance / radius: (sRGB colour, linear colour, alpha)."""
+    """The radial gradient of radialTex() (line 367) at t = distance / radius: (sRGB colour, linear colour, alpha)."""
     if t >= 1:
         return None
     for k in range(len(CAUSTIC_STOPS) - 1):
@@ -2019,20 +2061,36 @@ def selftest():
     report("glass under the pointer", worst < 1e-6, "25 pointer positions at 16:9, worst miss %.1e of the screen (LENS_VIEW %.4f)"
            % (worst, LENS_VIEW))
 
-    # 6. lens-check.mjs 6: rtPage is supersampled up to 2x, never past MAX_RT unless the screen already is.
+    # 6. lens-check.mjs 6: rtPage holds only the square under the glass. At every zoom it has one texel per screen pixel
+    #    at the lens centre, holds every point the shader reads, and is drawn where the shader reads it.
     rows, problems = [], []
     for w, h, dpr in ((390, 844, 3), (768, 1024, 2), (1440, 900, 2), (2560, 1440, 2), (5120, 2880, 2)):
         pg = Page(dpr)
         resize(pg, w, h, paint=False)
-        screen_long = max(w, h) * pg.DPR
-        long = max(pg.rt_size)
-        ss = long / screen_long
-        if long > max(screen_long, MAX_RT) + 1 or ss < 0.999:
-            problems.append("%dx%d" % (w, h))
-        if screen_long * 2 <= MAX_RT and abs(ss - 2) > 0.01:
-            problems.append("%dx%d not 2x" % (w, h))
-        rows.append("%dx%d@%d %.2fx->%dpx" % (w, h, dpr, ss, long))
-    report("page target size", not problems, ", ".join(rows) + (" (problems: %s)" % problems if problems else ""))
+        cam, bh, side = pg.cam, pg.u_res[1], pg.rt_size[0]
+        rad = project((pg.lens_r, 0, LENS_Z), cam)[0] * 0.5 * cam.aspect     # the lens radius as the loop measures it
+        for zoom in (ZOOM_MIN, ZOOM_DEFAULT, ZOOM_MAX):
+            for bx, by in ((0.5, 0.5), (0.05, 0.9), (0.93, 0.12)):
+                span = frame_lens_target(cam, (bx, by), rad, zoom)
+                for a in range(16):
+                    for r in (0, 0.5, 1):
+                        dx, dy = math.cos(a / 8 * math.pi) * r * rad / cam.aspect, math.sin(a / 8 * math.pi) * r * rad
+                        for f in (zoom * (1 + 0.028 * r * r), zoom, zoom * (1 - 0.028 * r * r)):
+                            ox, oy = dx / f * (1 + 0.45 * r * r), dy / f * (1 + 0.45 * r * r)
+                            u, v = 0.5 + ox / span[0], 0.5 + oy / span[1]            # where the shader reads it
+                            p = project(((bx + ox - 0.5) * pg.view['w'], (by + oy - 0.5) * pg.view['h'], 0), cam)
+                            if max(abs(u - (p[0] * 0.5 + 0.5)), abs(v - (p[1] * 0.5 + 0.5))) > 1e-6:
+                                problems.append("%dx%d at %.1fx read away from where it was drawn" % (w, h, zoom))
+                            if not (0 <= u <= 1 and 0 <= v <= 1):
+                                problems.append("%dx%d at %.1fx read outside" % (w, h, zoom))
+                cam.clear_view_offset()
+                density = side / (span[1] * bh) / zoom
+                if not 1 - 1e-9 <= density < 1.01:
+                    problems.append("%dx%d at %.1fx %.3f texels per pixel" % (w, h, zoom, density))
+        if max(pg.canvas_size) > 8192 or canvas_width(w, h, pg.DPR, 4096) > 4096:
+            problems.append("%dx%d canvas %dx%d" % ((w, h) + pg.canvas_size))
+        rows.append("%dx%d@%d %dpx, canvas %d" % (w, h, dpr, side, pg.canvas_size[0]))
+    report("lens target", not problems, ", ".join(rows) + (" (problems: %s)" % problems[:3] if problems else ""))
 
     # 7. lens-check.mjs 4 and 7: the paper's light from the baked room (irradiance about +z) plus the lamp, times the
     #    exposure, is about 1, and it stays flat while the room crossfades in for the stand-in ambient.
